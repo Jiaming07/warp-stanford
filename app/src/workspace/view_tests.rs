@@ -3887,6 +3887,46 @@ fn test_vertical_tabs_panel_width_follows_setting_changes() {
 }
 
 #[test]
+fn test_locking_vertical_tabs_panel_width_cancels_drag_in_progress() {
+    App::test((), |mut app| async move {
+        initialize_app(&mut app);
+        let workspace = mock_workspace(&mut app);
+        app.update(|ctx| {
+            TabSettings::handle(ctx).update(ctx, |settings, ctx| {
+                report_if_error!(
+                    settings
+                        .vertical_tabs_panel_width
+                        .set_value(Some(360.), ctx)
+                );
+            });
+        });
+
+        workspace.read(&app, |workspace, _| {
+            workspace.vertical_tabs_panel.drag_to_width(500.);
+            assert!(workspace.vertical_tabs_panel.is_resizing());
+            assert_eq!(workspace.vertical_tabs_panel.width(), 500.);
+        });
+
+        app.update(|ctx| {
+            TabSettings::handle(ctx).update(ctx, |settings, ctx| {
+                report_if_error!(settings.lock_vertical_tabs_panel_width.set_value(true, ctx));
+            });
+        });
+
+        workspace.read(&app, |workspace, _| {
+            assert!(!workspace.vertical_tabs_panel.is_resizing());
+            assert_eq!(workspace.vertical_tabs_panel.width(), 360.);
+        });
+        app.read(|ctx| {
+            assert_eq!(
+                *TabSettings::as_ref(ctx).vertical_tabs_panel_width.value(),
+                Some(360.)
+            );
+        });
+    });
+}
+
+#[test]
 fn test_open_vertical_tabs_panel_is_idempotent() {
     App::test((), |mut app| async move {
         initialize_app(&mut app);

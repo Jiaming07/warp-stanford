@@ -696,7 +696,6 @@ impl VerticalTabsDetailHoverState {
 pub(super) struct VerticalTabsPanelState {
     scroll_state: ClippedScrollStateHandle,
     resizable_state: ResizableStateHandle,
-    /// The panel's width when the drag in progress began.
     width_before_resize: Rc<Cell<Option<f32>>>,
     group_mouse_states: RefCell<HashMap<EntityId, PaneGroupStateHandles>>,
     /// Hover states per tab group, keyed by `TabGroupId`.
@@ -816,6 +815,25 @@ impl VerticalTabsPanelState {
             resizable_state.end_resizing();
         }
         self.apply_saved_width(app);
+    }
+
+    #[cfg(test)]
+    pub(super) fn drag_to_width(&self, width: f32) {
+        let mut resizable_state = self
+            .resizable_state
+            .lock()
+            .expect("resizable state lock is not poisoned");
+        self.width_before_resize.set(Some(resizable_state.size()));
+        resizable_state.begin_resizing(Vector2F::zero());
+        resizable_state.set_size(width);
+    }
+
+    #[cfg(test)]
+    pub(super) fn is_resizing(&self) -> bool {
+        self.resizable_state
+            .lock()
+            .expect("resizable state lock is not poisoned")
+            .is_resizing()
     }
 
     #[cfg(test)]
@@ -1806,7 +1824,12 @@ fn render_vertical_tabs_panel(
 
     // The window can clamp the panel below the saved width, so the saved width is reapplied on
     // every render to let the panel grow back when there is room again.
-    state.apply_saved_width(app);
+    let width_locked = *TabSettings::as_ref(app).lock_vertical_tabs_panel_width;
+    if width_locked {
+        state.cancel_resize(app);
+    } else {
+        state.apply_saved_width(app);
+    }
 
     let current_width = {
         let resizable_state = state.resizable_state.clone();
@@ -1818,7 +1841,7 @@ fn render_vertical_tabs_panel(
 
     Resizable::new(state.resizable_state.clone(), inner)
         .with_dragbar_side(drag_side)
-        .with_dragbar_enabled(!*TabSettings::as_ref(app).lock_vertical_tabs_panel_width)
+        .with_dragbar_enabled(!width_locked)
         .on_resize(move |ctx, _| {
             // The first resize callback of a drag fires on mouse-down, before the width changes.
             if width_before_resize.get().is_none() {

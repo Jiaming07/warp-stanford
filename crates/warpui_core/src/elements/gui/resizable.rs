@@ -389,6 +389,10 @@ impl Element for Resizable {
         self.child.paint(origin, ctx, app);
 
         if !self.dragbar_enabled {
+            self.dragbar.bounds = None;
+            self.dragbar.origin = None;
+            self.dragbar.size = None;
+            self.dragbar.z_index = None;
             self.origin = Some(origin);
             self.origin_delta = Vector2F::zero();
             return;
@@ -436,6 +440,20 @@ impl Element for Resizable {
     ) -> bool {
         let child_handled = self.child.dispatch_event(event, ctx, app);
 
+        if !self.dragbar_enabled {
+            // A drag that began before the dragbar was disabled must not keep resizing.
+            let was_resizing = {
+                let mut state = self.state();
+                let was_resizing = state.is_resizing();
+                state.end_resizing();
+                was_resizing
+            };
+            if was_resizing || mem::take(&mut self.hovering_dragbar) {
+                ctx.reset_cursor();
+            }
+            return child_handled;
+        }
+
         match event.raw_event() {
             crate::Event::LeftMouseDown { position, .. } => {
                 // If a mouse-down on the dragbar element occurred, put the view into resizing mode
@@ -474,7 +492,7 @@ impl Element for Resizable {
                     return true;
                 }
             }
-            crate::Event::MouseMoved { position, .. } if self.dragbar_enabled => {
+            crate::Event::MouseMoved { position, .. } => {
                 // A mouse event over the dragbar should set the cursor
                 let Some(z_index) = self.z_index() else {
                     log::warn!("self.z_index() was None in `Resizable`");
