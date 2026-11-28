@@ -96,10 +96,11 @@ use crate::window_settings::{
 use crate::workspace::WorkspaceAction;
 use crate::workspace::header_toolbar_editor::HeaderToolbarInlineEditor;
 use crate::workspace::tab_settings::{
-    DirectoryTabColor, HideTitleBarSearchBarInVerticalTabs, PreserveActiveTabColor,
-    ShowIndicatorsButton, ShowVerticalTabPanelInRestoredWindows, TabCloseButtonPosition,
-    TabSettings, TabSettingsChangedEvent, UseLatestUserPromptAsConversationTitleInTabNames,
-    UseVerticalTabs, WorkspaceDecorationVisibility, canonical_directory_key,
+    DirectoryTabColor, HideTitleBarSearchBarInVerticalTabs, LockVerticalTabsPanelWidth,
+    PreserveActiveTabColor, ShowIndicatorsButton, ShowVerticalTabPanelInRestoredWindows,
+    TabCloseButtonPosition, TabSettings, TabSettingsChangedEvent,
+    UseLatestUserPromptAsConversationTitleInTabNames, UseVerticalTabs,
+    WorkspaceDecorationVisibility, canonical_directory_key,
 };
 use crate::{send_telemetry_from_ctx, themes};
 
@@ -400,6 +401,14 @@ pub fn init_actions_from_parent_view<T: Action + Clone>(
             flags::SHOW_VERTICAL_TAB_PANEL_IN_RESTORED_WINDOWS_FLAG,
         ));
         toggle_binding_pairs.push(ToggleSettingActionPair::new(
+            "lock vertical tabs panel width",
+            builder(SettingsAction::AppearancePageToggle(
+                AppearancePageAction::ToggleLockVerticalTabsPanelWidth,
+            )),
+            context,
+            flags::LOCK_VERTICAL_TABS_PANEL_WIDTH_FLAG,
+        ));
+        toggle_binding_pairs.push(ToggleSettingActionPair::new(
             "latest user prompt as conversation title in tab names",
             builder(SettingsAction::AppearancePageToggle(
                 AppearancePageAction::ToggleUseLatestUserPromptAsConversationTitleInTabNames,
@@ -502,6 +511,7 @@ pub enum AppearancePageAction {
     ToggleVerticalTabs,
     ToggleShowVerticalTabPanelInRestoredWindows,
     ToggleHideTitleBarSearchBarInVerticalTabs,
+    ToggleLockVerticalTabsPanelWidth,
     ToggleUseLatestUserPromptAsConversationTitleInTabNames,
     ToggleLigatureRendering,
     SetWindowBackdrop(WindowBackdrop),
@@ -694,6 +704,7 @@ impl TypedActionView for AppearanceSettingsPageView {
             ToggleHideTitleBarSearchBarInVerticalTabs => {
                 self.toggle_hide_title_bar_search_bar_in_vertical_tabs(ctx)
             }
+            ToggleLockVerticalTabsPanelWidth => self.toggle_lock_vertical_tabs_panel_width(ctx),
             ToggleUseLatestUserPromptAsConversationTitleInTabNames => {
                 self.toggle_use_latest_user_prompt_as_conversation_title_in_tab_names(ctx)
             }
@@ -1570,6 +1581,7 @@ impl AppearanceSettingsPageView {
             tab_settings_widgets.push(Box::new(
                 HideTitleBarSearchBarInVerticalTabsWidget::default(),
             ));
+            tab_settings_widgets.push(Box::new(LockVerticalTabsPanelWidthWidget::default()));
             tab_settings_widgets.push(Box::new(
                 UseLatestUserPromptAsConversationTitleInTabNamesWidget::default(),
             ));
@@ -2627,6 +2639,16 @@ impl AppearanceSettingsPageView {
             report_if_error!(
                 settings
                     .hide_title_bar_search_bar_in_vertical_tabs
+                    .toggle_and_save_value(ctx)
+            );
+        });
+    }
+
+    fn toggle_lock_vertical_tabs_panel_width(&mut self, ctx: &mut ViewContext<Self>) {
+        TabSettings::handle(ctx).update(ctx, |settings, ctx| {
+            report_if_error!(
+                settings
+                    .lock_vertical_tabs_panel_width
                     .toggle_and_save_value(ctx)
             );
         });
@@ -5340,6 +5362,56 @@ impl SettingsWidget for ShowVerticalTabPanelInRestoredWindowsWidget {
                 .finish(),
             Some(
                 "When enabled, reopening or restoring a window opens the vertical tabs panel even if it was closed when the window was last saved."
+                    .to_string(),
+            ),
+        )
+    }
+}
+
+#[derive(Default)]
+struct LockVerticalTabsPanelWidthWidget {
+    switch_state: SwitchStateHandle,
+}
+
+impl SettingsWidget for LockVerticalTabsPanelWidthWidget {
+    type View = AppearanceSettingsPageView;
+
+    fn search_terms(&self) -> &str {
+        "vertical tabs panel lock fixed width resize drag"
+    }
+
+    fn render(
+        &self,
+        view: &Self::View,
+        appearance: &Appearance,
+        app: &AppContext,
+    ) -> Box<dyn Element> {
+        let tab_settings = TabSettings::as_ref(app);
+
+        render_body_item::<AppearancePageAction>(
+            "Lock vertical tabs panel width".into(),
+            None,
+            LocalOnlyIconState::for_setting(
+                LockVerticalTabsPanelWidth::storage_key(),
+                LockVerticalTabsPanelWidth::sync_to_cloud(),
+                &mut view.local_only_icon_tooltip_states.borrow_mut(),
+                app,
+            ),
+            ToggleState::Enabled,
+            appearance,
+            appearance
+                .ui_builder()
+                .switch(self.switch_state.clone())
+                .check(*tab_settings.lock_vertical_tabs_panel_width)
+                .build()
+                .on_click(move |ctx, _, _| {
+                    ctx.dispatch_typed_action(
+                        AppearancePageAction::ToggleLockVerticalTabsPanelWidth,
+                    );
+                })
+                .finish(),
+            Some(
+                "When enabled, dragging the edge of the vertical tabs panel does not resize it."
                     .to_string(),
             ),
         )

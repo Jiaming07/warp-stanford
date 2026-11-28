@@ -3543,7 +3543,7 @@ impl Workspace {
             ai_fact_view,
             left_panel_open: false,
             vertical_tabs_panel_open: false,
-            vertical_tabs_panel: Default::default(),
+            vertical_tabs_panel: VerticalTabsPanelState::with_saved_width(ctx),
             left_panel_view,
             left_panel_views,
             right_panel_view,
@@ -3913,6 +3913,19 @@ impl Workspace {
             | TabSettingsChangedEvent::VerticalTabsShowPrLink { .. }
             | TabSettingsChangedEvent::VerticalTabsShowDiffStats { .. }
             | TabSettingsChangedEvent::HideTitleBarSearchBarInVerticalTabs { .. } => {
+                ctx.notify();
+            }
+            TabSettingsChangedEvent::VerticalTabsPanelWidth { .. } => {
+                self.vertical_tabs_panel.apply_saved_width(ctx);
+                ctx.notify();
+            }
+            TabSettingsChangedEvent::LockVerticalTabsPanelWidth { .. } => {
+                if *TabSettings::as_ref(ctx).lock_vertical_tabs_panel_width {
+                    // The dragbar is about to disappear, so it can no longer finish a drag or
+                    // restore the cursor it set on hover.
+                    self.vertical_tabs_panel.cancel_resize(ctx);
+                    ctx.reset_cursor();
+                }
                 ctx.notify();
             }
             TabSettingsChangedEvent::VerticalTabsShowDetailsOnHover { .. } => {
@@ -23525,6 +23538,11 @@ impl Workspace {
                 .set
                 .insert(flags::USE_LATEST_USER_PROMPT_AS_CONVERSATION_TITLE_IN_TAB_NAMES_FLAG);
         }
+        if *tab_settings.lock_vertical_tabs_panel_width {
+            context
+                .set
+                .insert(flags::LOCK_VERTICAL_TABS_PANEL_WIDTH_FLAG);
+        }
         if self.should_show_session_config_tab_config_chip() {
             context
                 .set
@@ -25179,6 +25197,15 @@ impl TypedActionView for Workspace {
                     ctx
                 );
                 ctx.notify();
+            }
+            SaveVerticalTabsPanelWidth(width) => {
+                TabSettings::handle(ctx).update(ctx, |settings, ctx| {
+                    report_if_error!(
+                        settings
+                            .vertical_tabs_panel_width
+                            .set_value(Some(*width), ctx)
+                    );
+                });
             }
             ToggleVerticalTabsShowDetailsOnHover => {
                 let new_value = TabSettings::handle(ctx).update(ctx, |settings, ctx| {
